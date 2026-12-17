@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+python-multipart
+opencv-python
+ultralytics
+groq
+python-dotenv
+chromadb
+sentence-transformers
