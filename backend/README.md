@@ -12,7 +12,7 @@ uvicorn app.main:app --reload
 
 Then open `http://127.0.0.1:8000/docs` to upload a video through the API interface.
 
-The current prototype accepts one video, tracks temporary people/object IDs with ByteTrack, creates timestamped presence events, indexes events for search, and answers questions through the chat API.
+The current prototype accepts one video, tracks temporary people/object IDs with an appearance-aware tracker, creates timestamped presence events, indexes events for search, and answers questions through the chat API.
 
 ## Detection flow
 
@@ -21,7 +21,7 @@ The current prototype accepts one video, tracks temporary people/object IDs with
 3. Call `POST /videos/{video_id}/detect`.
 4. Review detected class names, confidence scores, bounding boxes, and timestamps.
 
-For the complete pipeline, call `POST /videos/{video_id}/process`. This runs tracking, event generation, evidence storage, and search indexing.
+For the complete pipeline, call `POST /videos/{video_id}/process`. This runs tracking, event generation, evidence storage, search indexing, and labelled overlay generation. Use `GET /profiles` to inspect available modes, or pass `?profile=quick_scan`, `?profile=crowded_scene`, or `?profile=people_identity` to select one.
 
 The first run may download the YOLO model selected in `detection.py`.
 
