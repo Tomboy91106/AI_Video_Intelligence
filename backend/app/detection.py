@@ -125,6 +125,8 @@ def track_video(
     model_name: str = "yolo11s.pt",
     interval_seconds: float = 1.0,
     confidence_threshold: float = 0.25,
+    image_size: int = 960,
+    tracker_config: str | None = None,
 ) -> list[dict[str, Any]]:
     """Run YOLO with appearance-aware tracking and return compact video-local IDs."""
     model = YOLO(model_name)
@@ -134,9 +136,9 @@ def track_video(
         results = model.track(
             source=frame,
             conf=confidence_threshold,
-            imgsz=960,
+            imgsz=image_size,
             persist=True,
-            tracker=TRACKER_CONFIG,
+            tracker=tracker_config or TRACKER_CONFIG,
             verbose=False,
         )
         result = results[0]
