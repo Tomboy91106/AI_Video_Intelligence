@@ -16,7 +16,6 @@ from .evidence_store import load_evidence, save_evidence
 from .events import build_events
 from .search import EvidenceSearch
 from .video_pipeline import prepare_video
-from .profiles import PROFILES, get_profile
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -49,11 +48,6 @@ ALLOWED_EXTENSIONS = {".mp4", ".mov", ".avi", ".mkv", ".webm"}
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}
-
-
-@app.get("/profiles")
-def profiles() -> dict:
-    return {"profiles": PROFILES}
 
 
 @app.post("/chat")
@@ -140,22 +134,15 @@ def track_objects(video_id: str, interval_seconds: float = 1.0) -> dict:
 
 
 @app.post("/videos/{video_id}/process")
-def process_video(video_id: str, interval_seconds: float | None = None, profile: str = "quick_scan") -> dict:
+def process_video(video_id: str, interval_seconds: float = 1.0) -> dict:
     """Run tracking, event extraction, storage, and indexing for one upload."""
     matches = list(UPLOAD_DIR.glob(f"{video_id}.*"))
     if not matches:
         raise HTTPException(status_code=404, detail="Video upload was not found.")
     try:
-        selected = get_profile(profile)
-        observations = track_video(
-            matches[0],
-            model_name=selected["detector"],
-            interval_seconds=interval_seconds or selected["interval_seconds"],
-            confidence_threshold=selected["confidence"],
-            image_size=selected["image_size"],
-        )
+        observations = track_video(matches[0], interval_seconds=interval_seconds)
         events = build_events(observations)
-    except (ValueError, KeyError) as error:
+    except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
     save_evidence(EVIDENCE_DIR, video_id, events)
     evidence_search.index(video_id, events)
@@ -164,7 +151,7 @@ def process_video(video_id: str, interval_seconds: float | None = None, profile:
         write_annotated_video(matches[0], ANNOTATED_DIR / annotated_name, observations)
     except ValueError:
         annotated_name = None
-    return {"video_id": video_id, "profile": profile, "status": "processed", "observation_count": len(observations), "event_count": len(events), "events": events, "observations": observations, "annotated_video": f"/media/{annotated_name}" if annotated_name else None}
+    return {"video_id": video_id, "status": "processed", "observation_count": len(observations), "event_count": len(events), "events": events, "observations": observations, "annotated_video": f"/media/{annotated_name}" if annotated_name else None}
 
 
 @app.get("/videos/{video_id}/evidence")
