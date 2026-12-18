@@ -10,8 +10,6 @@ PROFILES = {
         "image_size": 640,
         "interval_seconds": 1.0,
         "available": True,
-        "speed": "Fast",
-        "detail": "Baseline",
     },
     "crowded_scene": {
         "label": "Crowded Scene",
@@ -22,8 +20,6 @@ PROFILES = {
         "image_size": 960,
         "interval_seconds": 0.5,
         "available": True,
-        "speed": "Medium",
-        "detail": "High",
     },
     "people_identity": {
         "label": "People Identity",
@@ -34,8 +30,6 @@ PROFILES = {
         "image_size": 960,
         "interval_seconds": 0.5,
         "available": True,
-        "speed": "Medium",
-        "detail": "Identity-focused",
     },
     "object_search": {
         "label": "Object Search",

@@ -41,7 +41,6 @@ evidence_search = EvidenceSearch(EVIDENCE_DIR)
 class ChatRequest(BaseModel):
     question: str
     video_id: str | None = None
-    profile: str = "quick_scan"
     evidence: list[dict] = []
 
 ALLOWED_EXTENSIONS = {".mp4", ".mov", ".avi", ".mkv", ".webm"}
@@ -63,7 +62,7 @@ def chat(request: ChatRequest) -> dict:
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
     evidence = request.evidence
     if request.video_id:
-        evidence = load_evidence(EVIDENCE_DIR, request.video_id, request.profile)
+        evidence = load_evidence(EVIDENCE_DIR, request.video_id)
         evidence = evidence_search.query(request.video_id, request.question, evidence)
     return answer_question(request.question, evidence)
 
@@ -158,14 +157,14 @@ def process_video(video_id: str, interval_seconds: float | None = None, profile:
         events = build_events(observations)
     except (ValueError, KeyError) as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
-    save_evidence(EVIDENCE_DIR, video_id, events, profile=profile)
+    save_evidence(EVIDENCE_DIR, video_id, events)
     evidence_search.index(video_id, events)
     annotated_name = f"{video_id}.mp4"
     try:
         write_annotated_video(matches[0], ANNOTATED_DIR / annotated_name, observations)
     except ValueError:
         annotated_name = None
-    return {"video_id": video_id, "profile": profile, "profile_config": selected, "status": "processed", "observation_count": len(observations), "event_count": len(events), "events": events, "observations": observations, "annotated_video": f"/media/{annotated_name}" if annotated_name else None}
+    return {"video_id": video_id, "profile": profile, "status": "processed", "observation_count": len(observations), "event_count": len(events), "events": events, "observations": observations, "annotated_video": f"/media/{annotated_name}" if annotated_name else None}
 
 
 @app.get("/videos/{video_id}/evidence")

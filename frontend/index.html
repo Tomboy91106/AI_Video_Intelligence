@@ -36,10 +36,6 @@
       .mode-button.active { background: #2d6a4f; border-color: #3e8b67; color: #fff; }
       .mode-button:disabled { opacity: .45; cursor: not-allowed; }
       .advisor { margin-top: 10px; color: var(--muted); font-size: 12px; line-height: 1.4; }
-      .profile-card { margin-top: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 12px; }
-      .profile-card strong { color: #75d6a2; }
-      .advisor-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-      .advisor-actions button { border: 1px solid var(--border); background: transparent; color: inherit; border-radius: 7px; padding: 5px 7px; font-size: 11px; cursor: pointer; }
       .chat { display: flex; flex-direction: column; height: calc(100vh - 155px); min-height: 420px; max-width: 760px; margin: 0 auto; width: 100%; overflow: hidden; }
       .chat-heading { text-align: center; margin: auto 0 34px; }
       .chat-heading h2 { font-size: 30px; font-weight: 500; letter-spacing: -.04em; margin-bottom: 10px; }
@@ -91,15 +87,10 @@
             <button class="mode-button active" data-profile="quick_scan" type="button">Quick Scan</button>
             <button class="mode-button" data-profile="crowded_scene" type="button">Crowded Scene</button>
             <button class="mode-button" data-profile="people_identity" type="button">People Identity</button>
+            <button class="mode-button" data-profile="object_search" type="button" disabled title="Coming after Grounding DINO setup">Object Search</button>
             <button class="mode-button" data-profile="semantic_investigation" type="button" disabled title="Coming after Qwen-VL setup">Semantic Analysis</button>
           </div>
           <div class="advisor" id="mode-advisor">Quick Scan: fastest baseline for clear, short clips.</div>
-          <div class="profile-card" id="profile-card"><strong>Expected result:</strong> fast baseline evidence. Best when people are reasonably large and the clip is short.</div>
-          <div class="advisor-actions">
-            <button type="button" data-recommend="crowded_scene">People are small/far away</button>
-            <button type="button" data-recommend="people_identity">I need stable IDs</button>
-            <button type="button" data-recommend="quick_scan">I want the fastest result</button>
-          </div>
         </div>
       </section>
       <section class="panel chat">
@@ -127,23 +118,11 @@
         crowded_scene: 'Crowded Scene: higher resolution for distant or partially occluded people.',
         people_identity: 'People Identity: prioritises more stable person tracks and ReID.',
       };
-      const profileCards = {
-        quick_scan: '<strong>Expected result:</strong> fast baseline evidence. Best when people are reasonably large and the clip is short.',
-        crowded_scene: '<strong>Expected result:</strong> more detailed detections for small or partially hidden people, with slower processing.',
-        people_identity: '<strong>Expected result:</strong> stronger identity continuity across nearby frames. It still cannot guarantee identity after a person leaves the camera.',
-      };
-      function selectProfile(profile) {
-        const button = document.querySelector(`[data-profile="${profile}"]`);
-        if (!button || button.disabled) return;
-        selectedProfile = profile;
+      document.querySelectorAll('.mode-button:not(:disabled)').forEach((button) => button.addEventListener('click', () => {
+        selectedProfile = button.dataset.profile;
         document.querySelectorAll('.mode-button').forEach((item) => item.classList.toggle('active', item === button));
         document.querySelector('#mode-advisor').textContent = profileDescriptions[selectedProfile];
-        document.querySelector('#profile-card').innerHTML = profileCards[selectedProfile];
-      }
-      document.querySelectorAll('.mode-button:not(:disabled)').forEach((button) => button.addEventListener('click', () => {
-        selectProfile(button.dataset.profile);
       }));
-      document.querySelectorAll('[data-recommend]').forEach((button) => button.addEventListener('click', () => selectProfile(button.dataset.recommend)));
 
       function escapeHtml(value) {
         return value.replace(/[&<>"']/g, (character) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]));
@@ -222,7 +201,7 @@
         try {
           const response = await fetch('http://127.0.0.1:8000/chat', {
             method: 'POST', headers: {'Content-Type': 'application/json'}, signal: controller.signal,
-            body: JSON.stringify({question, video_id: window.videoId, profile: selectedProfile})
+            body: JSON.stringify({question, video_id: window.videoId})
           });
           const data = await response.json();
           if (!response.ok) throw new Error(data.detail || `Chat request failed (${response.status})`);
@@ -278,7 +257,6 @@
           return;
         }
         document.querySelector('#status').textContent = `Analysis complete: ${data.event_count} evidence events found.`;
-        document.querySelector('#status').textContent += ` Profile: ${data.profile_config.label}. Evidence saved separately for this mode.`;
         answer.hidden = false;
         answer.textContent = data.events.length ? data.events.map((event) => `${event.subject_label || event.subject} • ${event.start_time_seconds.toFixed(1)}s–${event.end_time_seconds.toFixed(1)}s\n${event.description}`).join('\n\n') : 'No trackable events were found.';
         const video = document.querySelector('#evidence-video');
