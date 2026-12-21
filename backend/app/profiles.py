@@ -13,18 +13,6 @@ PROFILES = {
         "speed": "Fast",
         "detail": "Baseline",
     },
-    "crowded_scene": {
-        "label": "Crowded Scene",
-        "description": "Higher-resolution detection for distant or partially occluded people.",
-        "detector": "yolo11s.pt",
-        "tracker": "botsort_reid.yaml",
-        "confidence": 0.25,
-        "image_size": 960,
-        "interval_seconds": 0.5,
-        "available": True,
-        "speed": "Medium",
-        "detail": "High",
-    },
     "people_identity": {
         "label": "People Identity",
         "description": "Prioritises stable person tracks and re-identification.",
@@ -36,18 +24,6 @@ PROFILES = {
         "available": True,
         "speed": "Medium",
         "detail": "Identity-focused",
-    },
-    "object_search": {
-        "label": "Object Search",
-        "description": "Reserved for open-vocabulary object prompts such as bags or vehicles.",
-        "detector": "grounding-dino",
-        "available": False,
-    },
-    "semantic_investigation": {
-        "label": "Semantic Investigation",
-        "description": "Reserved for vision-language action and appearance descriptions.",
-        "detector": "qwen-vl",
-        "available": False,
     },
 }
 
