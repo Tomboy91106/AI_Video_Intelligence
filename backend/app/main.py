@@ -169,7 +169,7 @@ def process_video(video_id: str, interval_seconds: float | None = None, profile:
         update_progress("events", f"Built {len(observations)} timestamped detector observations", 38)
         events = build_events(observations)
         try:
-            semantic_events = analyze_video_semantics(matches[0], interval_seconds=3.0, progress_callback=update_progress)
+            semantic_events = analyze_video_semantics(matches[0], interval_seconds=5.0, max_frames=2, progress_callback=update_progress)
         except Exception:
             # A detector result is still useful if the optional local VLM cannot
             # run on a particular machine. Never discard the full analysis.

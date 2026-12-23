@@ -416,7 +416,7 @@
         resetActivity();
         logActivity(`Started ${selectedProfile.replace('_', ' ')} analysis`, true);
         document.querySelector('#status').textContent = 'Analyzing people and objects...';
-        document.querySelector('#status').textContent = `Analyzing with ${selectedProfile.replace('_', ' ')} and extracting semantic evidence with Qwen-VL from the local model cache. The first run can take a little longer while the model loads into memory.`;
+        document.querySelector('#status').textContent = `Analyzing with ${selectedProfile.replace('_', ' ')} using the fast Qwen-VL pass: 2 resized frames and concise evidence.`;
         const progressPoll = setInterval(async () => {
           try {
             const progressResponse = await fetch(`http://127.0.0.1:8000/videos/${window.videoId}/progress`);

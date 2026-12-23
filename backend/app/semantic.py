@@ -57,14 +57,16 @@ def _sample_frames(video_path: Path, interval_seconds: float, max_frames: int) -
             if not ok:
                 break
             if index % step == 0:
-                frames.append((round(index / fps, 3), Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))))
+                image = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+                image.thumbnail((768, 768), Image.Resampling.LANCZOS)
+                frames.append((round(index / fps, 3), image))
             index += 1
     finally:
         capture.release()
     return frames
 
 
-def analyze_video_semantics(video_path: Path, interval_seconds: float = 3.0, max_frames: int = 4, progress_callback=None) -> list[dict[str, Any]]:
+def analyze_video_semantics(video_path: Path, interval_seconds: float = 5.0, max_frames: int = 2, progress_callback=None) -> list[dict[str, Any]]:
     """Describe sampled frames with Qwen-VL and return timestamped evidence."""
     if progress_callback:
         progress_callback("qwen_loading", "Loading Qwen-VL from the local cache", 45)
@@ -74,6 +76,8 @@ def analyze_video_semantics(video_path: Path, interval_seconds: float = 3.0, max
         progress_callback("qwen_sampling", f"Sampled {len(frames)} video frames", 55)
     print(f"[QWEN] Sampled {len(frames)} frame(s) every {interval_seconds:.1f}s from {video_path.name}.", flush=True)
     events: list[dict[str, Any]] = []
+
+    import torch
 
     for frame_number, (timestamp, image) in enumerate(frames, start=1):
         if progress_callback:
@@ -94,7 +98,8 @@ def analyze_video_semantics(video_path: Path, interval_seconds: float = 3.0, max
         prompt = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
         inputs = processor(text=[prompt], images=[image], padding=True, return_tensors="pt")
         inputs = inputs.to(model.device)
-        generated = model.generate(**inputs, max_new_tokens=64)
+        with torch.inference_mode():
+            generated = model.generate(**inputs, max_new_tokens=32)
         generated = generated[:, inputs.input_ids.shape[1]:]
         description = processor.batch_decode(generated, skip_special_tokens=True, clean_up_tokenization_spaces=True)[0].strip()
         if description:
