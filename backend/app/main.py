@@ -16,6 +16,8 @@ from .evidence_store import load_evidence, save_evidence
 from .events import build_events
 from .search import EvidenceSearch
 from .video_pipeline import prepare_video
+from .profiles import PROFILES, get_profile
+from .semantic import analyze_video_semantics
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -26,6 +28,7 @@ ANNOTATED_DIR = PROJECT_ROOT / "annotated"
 UPLOAD_DIR.mkdir(exist_ok=True)
 EVIDENCE_DIR.mkdir(exist_ok=True)
 ANNOTATED_DIR.mkdir(exist_ok=True)
+PROGRESS: dict[str, dict] = {}
 
 app = FastAPI(
     title="GfGxOpenAI Video Intelligence API",
@@ -34,12 +37,14 @@ app = FastAPI(
 )
 app.add_middleware(CORSMiddleware, allow_origins=["http://127.0.0.1:4173", "http://localhost:4173"], allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
 app.mount("/media", StaticFiles(directory=str(ANNOTATED_DIR)), name="media")
+app.mount("/evidence-files", StaticFiles(directory=str(EVIDENCE_DIR)), name="evidence-files")
 evidence_search = EvidenceSearch(EVIDENCE_DIR)
 
 
 class ChatRequest(BaseModel):
     question: str
     video_id: str | None = None
+    profile: str = "quick_scan"
     evidence: list[dict] = []
 
 ALLOWED_EXTENSIONS = {".mp4", ".mov", ".avi", ".mkv", ".webm"}
@@ -50,13 +55,23 @@ def health() -> dict:
     return {"status": "ok"}
 
 
+@app.get("/profiles")
+def profiles() -> dict:
+    return {"profiles": PROFILES}
+
+
+@app.get("/videos/{video_id}/progress")
+def video_progress(video_id: str) -> dict:
+    return PROGRESS.get(video_id, {"stage": "waiting", "message": "Waiting to start analysis", "percent": 0, "done": False})
+
+
 @app.post("/chat")
 def chat(request: ChatRequest) -> dict:
     if not request.question.strip():
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
     evidence = request.evidence
     if request.video_id:
-        evidence = load_evidence(EVIDENCE_DIR, request.video_id)
+        evidence = load_evidence(EVIDENCE_DIR, request.video_id, request.profile)
         evidence = evidence_search.query(request.video_id, request.question, evidence)
     return answer_question(request.question, evidence)
 
@@ -134,24 +149,51 @@ def track_objects(video_id: str, interval_seconds: float = 1.0) -> dict:
 
 
 @app.post("/videos/{video_id}/process")
-def process_video(video_id: str, interval_seconds: float = 1.0) -> dict:
+def process_video(video_id: str, interval_seconds: float | None = None, profile: str = "quick_scan", semantic_frames: int = 2) -> dict:
     """Run tracking, event extraction, storage, and indexing for one upload."""
     matches = list(UPLOAD_DIR.glob(f"{video_id}.*"))
     if not matches:
         raise HTTPException(status_code=404, detail="Video upload was not found.")
+    if semantic_frames not in {2, 4, 6, 8, 12}:
+        raise HTTPException(status_code=400, detail="semantic_frames must be 2, 4, 6, 8, or 12.")
+    def update_progress(stage: str, message: str, percent: int, done: bool = False, error: str | None = None):
+        PROGRESS[video_id] = {"stage": stage, "message": message, "percent": percent, "done": done, "error": error}
+
+    update_progress("tracking", "Detecting people and objects with the selected profile", 10)
     try:
-        observations = track_video(matches[0], interval_seconds=interval_seconds)
+        selected = get_profile(profile)
+        observations = track_video(
+            matches[0],
+            model_name=selected["detector"],
+            interval_seconds=interval_seconds or selected["interval_seconds"],
+            confidence_threshold=selected["confidence"],
+            image_size=selected["image_size"],
+        )
+        update_progress("events", f"Built {len(observations)} timestamped detector observations", 38)
         events = build_events(observations)
-    except ValueError as error:
+        try:
+            semantic_events = analyze_video_semantics(matches[0], interval_seconds=5.0, max_frames=semantic_frames, progress_callback=update_progress)
+        except Exception:
+            # A detector result is still useful if the optional local VLM cannot
+            # run on a particular machine. Never discard the full analysis.
+            print("[QWEN] Semantic extraction failed; continuing with detector evidence.", flush=True)
+            update_progress("qwen_fallback", "Qwen-VL was unavailable; continuing with detector evidence", 88)
+            semantic_events = []
+        events.extend(semantic_events)
+        events.sort(key=lambda event: event["start_time_seconds"])
+    except (ValueError, KeyError) as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
-    save_evidence(EVIDENCE_DIR, video_id, events)
+    save_evidence(EVIDENCE_DIR, video_id, events, profile=profile)
+    evidence_filename = f"{video_id}/{profile}.json"
+    update_progress("saving", "Saving evidence and generating the labelled video", 94)
     evidence_search.index(video_id, events)
     annotated_name = f"{video_id}.mp4"
     try:
         write_annotated_video(matches[0], ANNOTATED_DIR / annotated_name, observations)
     except ValueError:
         annotated_name = None
-    return {"video_id": video_id, "status": "processed", "observation_count": len(observations), "event_count": len(events), "events": events, "observations": observations, "annotated_video": f"/media/{annotated_name}" if annotated_name else None}
+    update_progress("complete", f"Analysis complete with {len(events)} evidence events", 100, done=True)
+    return {"video_id": video_id, "profile": profile, "profile_config": selected, "semantic_frames": semantic_frames, "status": "processed", "observation_count": len(observations), "event_count": len(events), "semantic_event_count": len(semantic_events), "evidence_file": evidence_filename, "evidence_url": f"/evidence-files/{evidence_filename}", "events": events, "observations": observations, "annotated_video": f"/media/{annotated_name}" if annotated_name else None}
 
 
 @app.get("/videos/{video_id}/evidence")
