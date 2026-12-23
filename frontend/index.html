@@ -50,7 +50,8 @@
       .advisor-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
       .advisor-actions button { border: 1px solid var(--border); background: transparent; color: inherit; border-radius: 7px; padding: 5px 7px; font-size: 11px; cursor: pointer; }
       .chat { display: flex; flex-direction: column; height: calc(100vh - 155px); min-height: 420px; max-width: 760px; margin: 0 auto; width: 100%; overflow: hidden; }
-      .chat-heading { text-align: center; margin: auto 0 34px; }
+      .chat-heading { text-align: center; margin: 0 0 16px; flex: 0 0 auto; }
+      .chat.has-results .chat-heading, .chat.has-results .suggestions { display: none; }
       .chat-heading h2 { font-size: 30px; font-weight: 500; letter-spacing: -.04em; margin-bottom: 10px; }
       .chat-heading p { color: #9da3ae; margin: 0; font-size: 14px; }
       .messages { color: #e4e7ec; line-height: 1.6; flex: 1; min-height: 0; overflow-y: auto; padding: 4px 8px 8px 0; scroll-behavior: smooth; }
@@ -124,12 +125,10 @@
     </div>
     <script>
       const form = document.querySelector('#chat-form');
-      const answer = document.querySelector('#answer');
       const videoFile = document.querySelector('#video-file');
       const videoBox = document.querySelector('#video-box');
       const status = document.querySelector('#status');
       const activityLog = document.querySelector('#activity-log');
-      const messages = document.querySelector('.messages');
       let selectedProfile = 'quick_scan';
       const SESSION_KEY = 'tracevision_sessions_v1';
       let sessions = [];
@@ -181,8 +180,39 @@
         renderSessionList();
       }
 
+      function chatPanel() {
+        return document.querySelector('.chat');
+      }
+
+      function messageList() {
+        return document.querySelector('.messages');
+      }
+
+      function clearEvidence() {
+        const existing = document.querySelector('#answer');
+        if (existing) existing.remove();
+        chatPanel().classList.remove('has-results');
+      }
+
+      function showEvidence(events) {
+        const list = messageList();
+        clearEvidence();
+        const evidence = document.createElement('div');
+        evidence.id = 'answer';
+        evidence.className = 'message assistant';
+        evidence.setAttribute('aria-live', 'polite');
+        const items = Array.isArray(events) ? events : [];
+        evidence.textContent = items.length
+          ? items.map((event) => `${event.subject_label || event.subject || 'event'} • ${Number(event.start_time_seconds || 0).toFixed(1)}s–${Number(event.end_time_seconds || 0).toFixed(1)}s\n${event.description || ''}`).join('\n\n')
+          : 'No trackable events were found.';
+        list.appendChild(evidence);
+        chatPanel().classList.add('has-results');
+        list.scrollTop = list.scrollHeight;
+        evidence.scrollIntoView({block: 'nearest'});
+      }
+
       function renderStoredMessages(session) {
-        const messages = document.querySelector('.messages');
+        const messages = messageList();
         messages.innerHTML = '<div class="message assistant">' + initialMessage + '</div>';
         session.messages.forEach((message) => {
           const element = document.createElement('div');
@@ -238,8 +268,7 @@
       document.querySelector('.new-chat').addEventListener('click', startNewInvestigation);
       function resetProfileEvidence() {
         window.analysisReady = false;
-        answer.hidden = true;
-        answer.textContent = '';
+        clearEvidence();
         const canvas = document.querySelector('.video-stage canvas');
         if (canvas) canvas.remove();
         if (window.videoId) status.textContent = `Profile changed to ${profileDescriptions[selectedProfile].split(':')[0]}. Click Analyze video to run a fresh analysis.`;
@@ -458,12 +487,7 @@
           persistSessions();
           renderSessionList();
         }
-        answer.hidden = false;
-        answer.style.display = 'block';
-        answer.textContent = data.events.length
-          ? data.events.map((event) => `${event.subject_label || event.subject} • ${Number(event.start_time_seconds || 0).toFixed(1)}s–${Number(event.end_time_seconds || 0).toFixed(1)}s\n${event.description || ''}`).join('\n\n')
-          : 'No trackable events were found.';
-        messages.scrollTop = messages.scrollHeight;
+        showEvidence(data.events);
         const video = document.querySelector('#evidence-video');
         if (video && data.observations) {
           const stage = video.parentElement;
