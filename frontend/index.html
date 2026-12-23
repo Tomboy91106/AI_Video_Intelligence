@@ -32,8 +32,6 @@
       .video-box video { width: 100%; max-height: 430px; display: block; }
       .video-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
       .hint { color: var(--muted); font-size: 13px; line-height: 1.45; }
-      .evidence-file { margin-top: 8px; color: var(--muted); font-size: 12px; }
-      .evidence-file a { color: #75d6a2; }
       .activity-log { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); max-height: 150px; overflow-y: auto; font-size: 12px; line-height: 1.45; }
       .activity-title { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .07em; margin-bottom: 6px; }
       .activity-line { display: flex; gap: 8px; padding: 3px 0; }
@@ -96,7 +94,6 @@
         <div class="upload"><label class="file-label" for="video-file">＋ Choose video</label><input id="video-file" type="file" accept="video/*" /><button id="upload" type="button">Upload video</button><button id="process" type="button">Analyze video</button></div>
         <div class="video-box" id="video-box">No video selected</div>
         <p class="hint" id="status">Choose a video to begin.</p>
-        <div class="evidence-file" id="evidence-file" hidden></div>
         <div class="activity-log" id="activity-log"><div class="activity-title">Live analysis activity</div><div class="activity-line"><span class="activity-dot">●</span><span>Waiting for analysis.</span></div></div>
         <div class="mode-panel">
           <div class="mode-title">Choose an analysis mode</div>
@@ -132,7 +129,6 @@
       const videoBox = document.querySelector('#video-box');
       const status = document.querySelector('#status');
       const activityLog = document.querySelector('#activity-log');
-      const evidenceFile = document.querySelector('#evidence-file');
       let selectedProfile = 'quick_scan';
       const SESSION_KEY = 'tracevision_sessions_v1';
       let sessions = [];
@@ -290,6 +286,16 @@
         }
         if (inList) html += '</ul>';
         return html || '<p>No answer returned.</p>';
+      }
+
+      function renderEvidence(events) {
+        if (!events.length) return '<p>No trackable events were found.</p>';
+        return '<h3>Evidence found</h3>' + events.map((event) => {
+          const label = event.subject_label || event.subject || 'event';
+          const start = Number(event.start_time_seconds || 0).toFixed(1);
+          const end = Number(event.end_time_seconds || 0).toFixed(1);
+          return `<div class="evidence-row"><span class="evidence-time">${start}s–${end}s</span><span><strong>${escapeHtml(label)}</strong><br>${escapeHtml(event.description || '')}</span></div>`;
+        }).join('');
       }
 
       function showLocalPreview(file) {
@@ -451,8 +457,6 @@
         finishActivity(`Analysis complete: ${data.event_count} evidence events found`);
         document.querySelector('#status').textContent = `Analysis complete: ${data.event_count} evidence events found.`;
         document.querySelector('#status').textContent += ` Profile: ${data.profile_config.label}.`;
-        evidenceFile.hidden = false;
-        evidenceFile.innerHTML = `Saved evidence: <a href="http://127.0.0.1:8000${data.evidence_url}" target="_blank" rel="noreferrer">${escapeHtml(data.evidence_file)}</a> · Qwen observations: ${data.semantic_event_count ?? 0}`;
         window.analysisReady = true;
         const session = currentSession();
         if (session) {
@@ -464,7 +468,7 @@
           renderSessionList();
         }
         answer.hidden = false;
-        answer.textContent = data.events.length ? data.events.map((event) => `${event.subject_label || event.subject} • ${event.start_time_seconds.toFixed(1)}s–${event.end_time_seconds.toFixed(1)}s\n${event.description}`).join('\n\n') : 'No trackable events were found.';
+        answer.innerHTML = renderEvidence(data.events);
         const video = document.querySelector('#evidence-video');
         if (video && data.observations) {
           const stage = video.parentElement;
