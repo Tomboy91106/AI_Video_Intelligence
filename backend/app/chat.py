@@ -1,6 +1,7 @@
 """LLM-backed question answering over video evidence."""
 
 import os
+import re
 from typing import Any
 
 
@@ -16,8 +17,50 @@ def build_evidence_context(evidence: list[dict[str, Any]]) -> str:
     return "\n".join(lines) or "No evidence has been extracted yet."
 
 
+def _is_people_count_question(question: str) -> bool:
+    normalized = question.lower()
+    return (
+        ("how many" in normalized and any(term in normalized for term in ("people", "person", "persons")))
+        or "number of people" in normalized
+        or "people detected" in normalized
+        or "count of people" in normalized
+    )
+
+
+def _answer_people_count(evidence: list[dict[str, Any]]) -> dict[str, Any]:
+    people: dict[str, dict[str, Any]] = {}
+    for item in evidence:
+        subject = str(item.get("subject") or item.get("subject_label") or "")
+        if item.get("event_type") == "presence" and (
+            item.get("class_name") == "person" or re.fullmatch(r"person_\d+", subject)
+        ):
+            people.setdefault(subject, item)
+
+    ordered = sorted(people.values(), key=lambda item: item.get("start_time_seconds", 0))
+    if not ordered:
+        answer = (
+            "The supplied detector evidence contains no unique tracked person IDs. "
+            "That does not prove that no people are visible; the detector may have missed them."
+        )
+    else:
+        ranges = ", ".join(
+            f"{item['subject']} ({float(item.get('start_time_seconds', 0)):.1f}s–{float(item.get('end_time_seconds', item.get('start_time_seconds', 0))):.1f}s)"
+            for item in ordered
+        )
+        answer = (
+            f"The analysis produced {len(ordered)} unique tracked people: {ranges}. "
+            "This is the tracker count, not a guaranteed headcount of everyone visible; "
+            "occlusion or missed/merged detections can make it lower. Verify the labelled "
+            "video at the listed timestamps for the final determination."
+        )
+    return {"answer": answer, "evidence": evidence, "provider": "deterministic_tracker_count"}
+
+
 def answer_question(question: str, evidence: list[dict[str, Any]]) -> dict[str, Any]:
     """Answer using Groq when configured, otherwise return a useful setup response."""
+    if _is_people_count_question(question):
+        return _answer_people_count(evidence)
+
     context = build_evidence_context(evidence)
     api_key = os.getenv("GROQ_API_KEY")
 
@@ -41,7 +84,9 @@ def answer_question(question: str, evidence: list[dict[str, Any]]) -> dict[str, 
                 "content": (
                     "You answer questions about video evidence. Use only the supplied evidence. "
                     "Do not invent events or identities. Include timestamps when available and "
-                    "state clearly when the evidence is insufficient."
+                    "state clearly when the evidence is insufficient. A unique tracker ID is "
+                    "not the same thing as a guaranteed count of every visible person; never "
+                    "present a tracker count as a definitive headcount."
                 ),
             },
             {

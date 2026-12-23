@@ -41,6 +41,19 @@ class EvidenceSearch:
             self.collection = None
 
     def query(self, video_id: str, question: str, events: list[dict[str, Any]], limit: int = 8) -> list[dict[str, Any]]:
+        # A headcount must see every presence event. Semantic retrieval is useful
+        # for focused questions, but returning only the top few rows can make a
+        # six-person video look like it contains three people.
+        normalized = question.lower()
+        count_question = (
+            ("how many" in normalized and any(term in normalized for term in ("people", "person", "persons")))
+            or "number of people" in normalized
+            or "people detected" in normalized
+            or "count of people" in normalized
+        )
+        if count_question:
+            return events
+
         if self.collection:
             try:
                 result = self.collection.query(query_texts=[question], n_results=limit, where={"video_id": video_id})
