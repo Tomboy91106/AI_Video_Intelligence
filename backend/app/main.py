@@ -154,8 +154,8 @@ def process_video(video_id: str, interval_seconds: float | None = None, profile:
     matches = list(UPLOAD_DIR.glob(f"{video_id}.*"))
     if not matches:
         raise HTTPException(status_code=404, detail="Video upload was not found.")
-    if semantic_frames not in {2, 4, 6}:
-        raise HTTPException(status_code=400, detail="semantic_frames must be 2, 4, or 6.")
+    if semantic_frames not in {2, 4, 6, 8, 12}:
+        raise HTTPException(status_code=400, detail="semantic_frames must be 2, 4, 6, 8, or 12.")
     def update_progress(stage: str, message: str, percent: int, done: bool = False, error: str | None = None):
         PROGRESS[video_id] = {"stage": stage, "message": message, "percent": percent, "done": done, "error": error}
 
