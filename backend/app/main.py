@@ -17,6 +17,7 @@ from .events import build_events
 from .search import EvidenceSearch
 from .video_pipeline import prepare_video
 from .profiles import PROFILES, get_profile
+from .semantic import analyze_video_semantics
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -156,6 +157,15 @@ def process_video(video_id: str, interval_seconds: float | None = None, profile:
             image_size=selected["image_size"],
         )
         events = build_events(observations)
+        try:
+            semantic_events = analyze_video_semantics(matches[0], interval_seconds=3.0)
+        except Exception:
+            # A detector result is still useful if the optional local VLM cannot
+            # run on a particular machine. Never discard the full analysis.
+            print("[QWEN] Semantic extraction failed; continuing with detector evidence.", flush=True)
+            semantic_events = []
+        events.extend(semantic_events)
+        events.sort(key=lambda event: event["start_time_seconds"])
     except (ValueError, KeyError) as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
     save_evidence(EVIDENCE_DIR, video_id, events, profile=profile)

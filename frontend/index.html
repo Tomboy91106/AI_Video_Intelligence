@@ -13,7 +13,10 @@
       .brand { font-weight: 700; font-size: 16px; padding: 12px; margin-bottom: 14px; }
       .new-chat { width: 100%; background: transparent; border: 1px solid #3b4350; color: #eef2f8; padding: 11px 12px; border-radius: 9px; text-align: left; }
       .history { color: #8e9ab0; font-size: 12px; margin: 28px 10px 10px; text-transform: uppercase; letter-spacing: .08em; }
-      .history-item { color: #cdd5e4; padding: 10px; border-radius: 7px; font-size: 14px; }
+      .history-list { display: grid; gap: 3px; max-height: 45vh; overflow-y: auto; }
+      .history-item { width: 100%; color: #cdd5e4; padding: 10px; border-radius: 7px; font-size: 14px; text-align: left; background: transparent; border: 0; cursor: pointer; }
+      .history-item:hover, .history-item.active { background: #252a34; }
+      .history-empty { color: #7d8798; padding: 10px; font-size: 12px; }
       body.light { color: #20242c; background: #f7f8fa; --page: #f7f8fa; --surface: #ffffff; --surface-2: #eef0f4; --border: #d9dde5; --muted: #687386; }
       body.light main { color: #20242c; }
       main { display: grid; grid-template-rows: auto 1fr auto; min-width: 0; background: var(--page); }
@@ -75,7 +78,7 @@
         <div class="brand">◉ TraceVision</div>
         <button class="new-chat" type="button">＋ New investigation</button>
         <div class="history">Recent investigations</div>
-        <div class="history-item">CCTV analysis session</div>
+        <div class="history-list" id="session-list"></div>
       </aside>
       <main>
         <header><h1>Video Intelligence</h1><div style="display:flex;gap:10px;align-items:center"><button id="theme-toggle" class="theme-toggle" type="button">☀ Light mode</button><span class="badge">Evidence-grounded</span></div></header>
@@ -119,6 +122,100 @@
       const videoBox = document.querySelector('#video-box');
       const status = document.querySelector('#status');
       let selectedProfile = 'quick_scan';
+      const SESSION_KEY = 'tracevision_sessions_v1';
+      let sessions = [];
+      try { sessions = JSON.parse(localStorage.getItem(SESSION_KEY) || '[]'); } catch (error) { sessions = []; }
+      let currentSessionId = null;
+      const initialMessage = 'Upload a video, then ask me about people, objects, or events. I’ll provide timestamps when evidence is available.';
+      const makeSessionId = () => window.crypto?.randomUUID ? window.crypto.randomUUID() : `session_${Date.now()}_${Math.random().toString(16).slice(2)}`;
+
+      function persistSessions() {
+        try { localStorage.setItem(SESSION_KEY, JSON.stringify(sessions)); } catch (error) { /* temporary history remains in memory */ }
+      }
+
+      function currentSession() {
+        return sessions.find((session) => session.id === currentSessionId);
+      }
+
+      function renderSessionList() {
+        const list = document.querySelector('#session-list');
+        list.replaceChildren();
+        if (!sessions.length) {
+          list.innerHTML = '<div class="history-empty">No investigations yet</div>';
+          return;
+        }
+        [...sessions].sort((a, b) => b.updatedAt - a.updatedAt).forEach((session) => {
+          const button = document.createElement('button');
+          button.className = `history-item${session.id === currentSessionId ? ' active' : ''}`;
+          button.textContent = session.title || 'Untitled investigation';
+          button.title = new Date(session.updatedAt).toLocaleString();
+          button.addEventListener('click', () => restoreSession(session.id));
+          list.appendChild(button);
+        });
+      }
+
+      function createSession(title = 'New investigation') {
+        const session = {id: makeSessionId(), title, profile: 'quick_scan', videoId: null, analyzed: false, messages: [], createdAt: Date.now(), updatedAt: Date.now()};
+        sessions.unshift(session);
+        currentSessionId = session.id;
+        persistSessions();
+        renderSessionList();
+        return session;
+      }
+
+      function saveSessionMessage(role, content) {
+        const session = currentSession();
+        if (!session) return;
+        session.messages.push({role, content, timestamp: Date.now()});
+        session.updatedAt = Date.now();
+        persistSessions();
+        renderSessionList();
+      }
+
+      function renderStoredMessages(session) {
+        const messages = document.querySelector('.messages');
+        messages.innerHTML = '<div class="message assistant">' + initialMessage + '</div>';
+        session.messages.forEach((message) => {
+          const element = document.createElement('div');
+          element.className = message.role === 'user' ? 'message' : 'message assistant';
+          if (message.role === 'user') element.style.background = 'var(--surface-2)';
+          if (message.role === 'assistant') element.innerHTML = renderAnswer(message.content);
+          else element.textContent = message.content;
+          messages.appendChild(element);
+        });
+      }
+
+      function restoreSession(sessionId) {
+        const session = sessions.find((item) => item.id === sessionId);
+        if (!session) return;
+        currentSessionId = sessionId;
+        selectedProfile = session.profile || 'quick_scan';
+        const profileButton = document.querySelector(`[data-profile="${selectedProfile}"]`);
+        if (profileButton) {
+          document.querySelectorAll('.mode-button').forEach((item) => item.classList.toggle('active', item === profileButton));
+          document.querySelector('#mode-advisor').textContent = profileDescriptions[selectedProfile];
+          document.querySelector('#profile-card').innerHTML = profileCards[selectedProfile];
+        }
+        window.videoId = session.videoId;
+        window.analysisReady = Boolean(session.analyzed && session.videoId);
+        renderStoredMessages(session);
+        renderSessionList();
+        status.textContent = session.videoId ? 'Previous investigation loaded. Re-select the video to preview it locally.' : 'New investigation ready.';
+      }
+
+      function startNewInvestigation() {
+        currentSessionId = null;
+        window.videoId = null;
+        window.analysisReady = false;
+        videoFile.value = '';
+        videoBox.textContent = 'No video selected';
+        document.querySelector('.messages').innerHTML = '<div class="message assistant">' + initialMessage + '</div>';
+        document.querySelector('#question').value = '';
+        selectProfile('quick_scan');
+        createSession();
+        status.textContent = 'New investigation ready.';
+      }
+
       const profileDescriptions = {
         quick_scan: 'Quick Scan: fastest baseline for clear, short clips.',
         people_identity: 'People Identity: prioritises more stable person tracks and ReID.',
@@ -127,6 +224,9 @@
         quick_scan: '<strong>Expected result:</strong> fast baseline evidence. Best when people are reasonably large and the clip is short.',
         people_identity: '<strong>Expected result:</strong> stronger identity continuity across nearby frames. It still cannot guarantee identity after a person leaves the camera.',
       };
+      if (sessions.length) restoreSession(sessions[0].id);
+      else createSession();
+      document.querySelector('.new-chat').addEventListener('click', startNewInvestigation);
       function resetProfileEvidence() {
         window.analysisReady = false;
         answer.hidden = true;
@@ -139,6 +239,8 @@
         const button = document.querySelector(`[data-profile="${profile}"]`);
         if (!button || button.disabled) return;
         selectedProfile = profile;
+        const session = currentSession();
+        if (session) { session.profile = profile; session.analyzed = false; session.updatedAt = Date.now(); persistSessions(); }
         document.querySelectorAll('.mode-button').forEach((item) => item.classList.toggle('active', item === button));
         document.querySelector('#mode-advisor').textContent = profileDescriptions[selectedProfile];
         document.querySelector('#profile-card').innerHTML = profileCards[selectedProfile];
@@ -192,10 +294,48 @@
         status.textContent = `Selected: ${file.name}`;
       }
 
-      videoFile.addEventListener('change', () => {
-        const file = videoFile.files[0];
-        if (file) showLocalPreview(file);
-      });
+      let uploadedFileKey = '';
+
+      async function uploadSelectedVideo(file) {
+        if (!file) {
+          status.textContent = 'Choose a video first.';
+          return;
+        }
+        const fileKey = `${file.name}:${file.size}:${file.lastModified}`;
+        showLocalPreview(file);
+        if (window.videoId && uploadedFileKey === fileKey) {
+          status.textContent = 'Video is ready. Click Analyze video to extract evidence.';
+          return;
+        }
+        status.textContent = 'Video preview ready. Connecting it to the analysis engine...';
+        const formData = new FormData();
+        formData.append('file', file);
+        try {
+          const response = await fetch('http://127.0.0.1:8000/videos/analyze', {method: 'POST', body: formData});
+          const data = await response.json();
+          if (!response.ok) {
+            status.textContent = data.detail || 'Backend upload failed. The local preview is still available.';
+            return;
+          }
+          window.videoId = data.video_id;
+          window.analysisReady = false;
+          uploadedFileKey = fileKey;
+          const session = currentSession() || createSession(file.name);
+          session.videoId = data.video_id;
+          session.title = file.name.replace(/\.[^/.]+$/, '').slice(0, 42) || 'CCTV investigation';
+          session.profile = selectedProfile;
+          session.analyzed = false;
+          session.updatedAt = Date.now();
+          persistSessions();
+          renderSessionList();
+          const metadata = data.metadata;
+          status.textContent = `Ready: ${metadata.width}×${metadata.height}, ${metadata.duration_seconds.toFixed(1)} seconds. Click Analyze video to extract evidence.`;
+        } catch (error) {
+          status.textContent = 'Backend is not running. The local preview is still available; start the API before analyzing.';
+        }
+      }
+
+      videoFile.addEventListener('change', () => uploadSelectedVideo(videoFile.files[0]));
 
       const themeToggle = document.querySelector('#theme-toggle');
       themeToggle.addEventListener('click', () => {
@@ -219,6 +359,7 @@
         userMessage.textContent = question;
         userMessage.style.background = 'var(--surface-2)';
         document.querySelector('.messages').appendChild(userMessage);
+        saveSessionMessage('user', question);
         const responseMessage = document.createElement('div');
         responseMessage.className = 'message assistant';
         document.querySelector('.messages').appendChild(responseMessage);
@@ -236,6 +377,7 @@
           if (!response.ok) throw new Error(data.detail || `Chat request failed (${response.status})`);
           responseMessage.classList.remove('thinking');
           responseMessage.innerHTML = renderAnswer(data.answer || 'No answer returned.');
+          saveSessionMessage('assistant', data.answer || 'No answer returned.');
         } catch (error) {
           responseMessage.classList.remove('thinking');
           responseMessage.textContent = error.name === 'AbortError' ? 'The chat request timed out. Check the API key/model and try again.' : `Chat error: ${error.message}`;
@@ -244,34 +386,7 @@
         }
       });
 
-      document.querySelector('#upload').addEventListener('click', async () => {
-        const file = videoFile.files[0];
-        if (!file) {
-          document.querySelector('#status').textContent = 'Choose a video first.';
-          return;
-        }
-
-        // Show the local preview immediately. This does not require the backend.
-        showLocalPreview(file);
-        status.textContent = 'Video loaded locally. Uploading for analysis...';
-
-        const formData = new FormData();
-        formData.append('file', file);
-        try {
-          const response = await fetch('http://127.0.0.1:8000/videos/analyze', {method: 'POST', body: formData});
-          const data = await response.json();
-          if (!response.ok) {
-            document.querySelector('#status').textContent = data.detail || 'Backend upload failed. Local preview is still available.';
-            return;
-          }
-          window.videoId = data.video_id;
-          window.analysisReady = false;
-          const metadata = data.metadata;
-          document.querySelector('#status').textContent = `Ready: ${metadata.width}×${metadata.height}, ${metadata.duration_seconds.toFixed(1)} seconds. Click Analyze video to extract evidence.`;
-        } catch (error) {
-          document.querySelector('#status').textContent = 'Backend is not running. Local preview is available; start the API before analyzing.';
-        }
-      });
+      document.querySelector('#upload').addEventListener('click', () => uploadSelectedVideo(videoFile.files[0]));
 
       document.querySelector('#process').addEventListener('click', async () => {
         if (!window.videoId) {
@@ -279,7 +394,7 @@
           return;
         }
         document.querySelector('#status').textContent = 'Analyzing people and objects...';
-        document.querySelector('#status').textContent = `Analyzing with ${selectedProfile.replace('_', ' ')}...`;
+        document.querySelector('#status').textContent = `Analyzing with ${selectedProfile.replace('_', ' ')} and extracting semantic evidence with Qwen-VL from the local model cache. The first run can take a little longer while the model loads into memory.`;
         const response = await fetch(`http://127.0.0.1:8000/videos/${window.videoId}/process?profile=${selectedProfile}`, {method: 'POST'});
         const data = await response.json();
         if (!response.ok) {
@@ -289,6 +404,15 @@
         document.querySelector('#status').textContent = `Analysis complete: ${data.event_count} evidence events found.`;
         document.querySelector('#status').textContent += ` Profile: ${data.profile_config.label}. Evidence saved separately for this mode.`;
         window.analysisReady = true;
+        const session = currentSession();
+        if (session) {
+          session.videoId = window.videoId;
+          session.profile = selectedProfile;
+          session.analyzed = true;
+          session.updatedAt = Date.now();
+          persistSessions();
+          renderSessionList();
+        }
         answer.hidden = false;
         answer.textContent = data.events.length ? data.events.map((event) => `${event.subject_label || event.subject} • ${event.start_time_seconds.toFixed(1)}s–${event.end_time_seconds.toFixed(1)}s\n${event.description}`).join('\n\n') : 'No trackable events were found.';
         const video = document.querySelector('#evidence-video');

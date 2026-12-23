@@ -7,3 +7,6 @@ groq
 python-dotenv
 chromadb
 sentence-transformers
+transformers>=4.49.0
+qwen-vl-utils
+accelerate

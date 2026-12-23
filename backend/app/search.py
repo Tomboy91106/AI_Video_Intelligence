@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from typing import Any
+import os
 
 
 class EvidenceSearch:
@@ -9,6 +10,10 @@ class EvidenceSearch:
         self.directory = directory
         self.collection = None
         try:
+            # Never make API startup depend on network access. If BGE is already
+            # cached locally, Chroma can still use it; otherwise the deterministic
+            # lexical fallback below keeps upload and analysis available.
+            os.environ.setdefault("HF_HUB_OFFLINE", "1")
             import chromadb
             from chromadb.utils.embedding_functions import SentenceTransformerEmbeddingFunction
 
