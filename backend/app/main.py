@@ -37,6 +37,7 @@ app = FastAPI(
 )
 app.add_middleware(CORSMiddleware, allow_origins=["http://127.0.0.1:4173", "http://localhost:4173"], allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
 app.mount("/media", StaticFiles(directory=str(ANNOTATED_DIR)), name="media")
+app.mount("/evidence-files", StaticFiles(directory=str(EVIDENCE_DIR)), name="evidence-files")
 evidence_search = EvidenceSearch(EVIDENCE_DIR)
 
 
@@ -181,6 +182,7 @@ def process_video(video_id: str, interval_seconds: float | None = None, profile:
     except (ValueError, KeyError) as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
     save_evidence(EVIDENCE_DIR, video_id, events, profile=profile)
+    evidence_filename = f"{video_id}/{profile}.json"
     update_progress("saving", "Saving evidence and generating the labelled video", 94)
     evidence_search.index(video_id, events)
     annotated_name = f"{video_id}.mp4"
@@ -189,7 +191,7 @@ def process_video(video_id: str, interval_seconds: float | None = None, profile:
     except ValueError:
         annotated_name = None
     update_progress("complete", f"Analysis complete with {len(events)} evidence events", 100, done=True)
-    return {"video_id": video_id, "profile": profile, "profile_config": selected, "status": "processed", "observation_count": len(observations), "event_count": len(events), "events": events, "observations": observations, "annotated_video": f"/media/{annotated_name}" if annotated_name else None}
+    return {"video_id": video_id, "profile": profile, "profile_config": selected, "status": "processed", "observation_count": len(observations), "event_count": len(events), "semantic_event_count": len(semantic_events), "evidence_file": evidence_filename, "evidence_url": f"/evidence-files/{evidence_filename}", "events": events, "observations": observations, "annotated_video": f"/media/{annotated_name}" if annotated_name else None}
 
 
 @app.get("/videos/{video_id}/evidence")
