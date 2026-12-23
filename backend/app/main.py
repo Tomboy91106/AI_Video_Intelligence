@@ -28,6 +28,7 @@ ANNOTATED_DIR = PROJECT_ROOT / "annotated"
 UPLOAD_DIR.mkdir(exist_ok=True)
 EVIDENCE_DIR.mkdir(exist_ok=True)
 ANNOTATED_DIR.mkdir(exist_ok=True)
+PROGRESS: dict[str, dict] = {}
 
 app = FastAPI(
     title="GfGxOpenAI Video Intelligence API",
@@ -56,6 +57,11 @@ def health() -> dict:
 @app.get("/profiles")
 def profiles() -> dict:
     return {"profiles": PROFILES}
+
+
+@app.get("/videos/{video_id}/progress")
+def video_progress(video_id: str) -> dict:
+    return PROGRESS.get(video_id, {"stage": "waiting", "message": "Waiting to start analysis", "percent": 0, "done": False})
 
 
 @app.post("/chat")
@@ -147,6 +153,10 @@ def process_video(video_id: str, interval_seconds: float | None = None, profile:
     matches = list(UPLOAD_DIR.glob(f"{video_id}.*"))
     if not matches:
         raise HTTPException(status_code=404, detail="Video upload was not found.")
+    def update_progress(stage: str, message: str, percent: int, done: bool = False, error: str | None = None):
+        PROGRESS[video_id] = {"stage": stage, "message": message, "percent": percent, "done": done, "error": error}
+
+    update_progress("tracking", "Detecting people and objects with the selected profile", 10)
     try:
         selected = get_profile(profile)
         observations = track_video(
@@ -156,25 +166,29 @@ def process_video(video_id: str, interval_seconds: float | None = None, profile:
             confidence_threshold=selected["confidence"],
             image_size=selected["image_size"],
         )
+        update_progress("events", f"Built {len(observations)} timestamped detector observations", 38)
         events = build_events(observations)
         try:
-            semantic_events = analyze_video_semantics(matches[0], interval_seconds=3.0)
+            semantic_events = analyze_video_semantics(matches[0], interval_seconds=3.0, progress_callback=update_progress)
         except Exception:
             # A detector result is still useful if the optional local VLM cannot
             # run on a particular machine. Never discard the full analysis.
             print("[QWEN] Semantic extraction failed; continuing with detector evidence.", flush=True)
+            update_progress("qwen_fallback", "Qwen-VL was unavailable; continuing with detector evidence", 88)
             semantic_events = []
         events.extend(semantic_events)
         events.sort(key=lambda event: event["start_time_seconds"])
     except (ValueError, KeyError) as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
     save_evidence(EVIDENCE_DIR, video_id, events, profile=profile)
+    update_progress("saving", "Saving evidence and generating the labelled video", 94)
     evidence_search.index(video_id, events)
     annotated_name = f"{video_id}.mp4"
     try:
         write_annotated_video(matches[0], ANNOTATED_DIR / annotated_name, observations)
     except ValueError:
         annotated_name = None
+    update_progress("complete", f"Analysis complete with {len(events)} evidence events", 100, done=True)
     return {"video_id": video_id, "profile": profile, "profile_config": selected, "status": "processed", "observation_count": len(observations), "event_count": len(events), "events": events, "observations": observations, "annotated_video": f"/media/{annotated_name}" if annotated_name else None}
 
 

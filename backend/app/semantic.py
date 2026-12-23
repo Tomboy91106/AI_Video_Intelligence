@@ -64,14 +64,20 @@ def _sample_frames(video_path: Path, interval_seconds: float, max_frames: int) -
     return frames
 
 
-def analyze_video_semantics(video_path: Path, interval_seconds: float = 3.0, max_frames: int = 4) -> list[dict[str, Any]]:
+def analyze_video_semantics(video_path: Path, interval_seconds: float = 3.0, max_frames: int = 4, progress_callback=None) -> list[dict[str, Any]]:
     """Describe sampled frames with Qwen-VL and return timestamped evidence."""
+    if progress_callback:
+        progress_callback("qwen_loading", "Loading Qwen-VL from the local cache", 45)
     model, processor = _load_model()
     frames = _sample_frames(video_path, interval_seconds, max_frames)
+    if progress_callback:
+        progress_callback("qwen_sampling", f"Sampled {len(frames)} video frames", 55)
     print(f"[QWEN] Sampled {len(frames)} frame(s) every {interval_seconds:.1f}s from {video_path.name}.", flush=True)
     events: list[dict[str, Any]] = []
 
     for frame_number, (timestamp, image) in enumerate(frames, start=1):
+        if progress_callback:
+            progress_callback("qwen_inference", f"Qwen-VL analyzing frame {frame_number}/{len(frames)} at {timestamp:.1f}s", 55 + int(frame_number / max(1, len(frames)) * 30))
         print(f"[QWEN] Inferring frame {frame_number}/{len(frames)} at {timestamp:.1f}s...", flush=True)
         messages = [{
             "role": "user",
@@ -105,5 +111,9 @@ def analyze_video_semantics(video_path: Path, interval_seconds: float = 3.0, max
                 "confidence": 0.6,
                 "source": "qwen2.5-vl",
             })
+        if progress_callback:
+            progress_callback("qwen_inference", f"Finished semantic frame {frame_number}/{len(frames)}", 55 + int(frame_number / max(1, len(frames)) * 30))
+    if progress_callback:
+        progress_callback("qwen_complete", f"Qwen-VL produced {len(events)} semantic observation(s)", 88)
     print(f"[QWEN] Semantic extraction complete: {len(events)} observation(s).", flush=True)
     return events

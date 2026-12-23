@@ -32,6 +32,12 @@
       .video-box video { width: 100%; max-height: 430px; display: block; }
       .video-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
       .hint { color: var(--muted); font-size: 13px; line-height: 1.45; }
+      .activity-log { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); max-height: 150px; overflow-y: auto; font-size: 12px; line-height: 1.45; }
+      .activity-title { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .07em; margin-bottom: 6px; }
+      .activity-line { display: flex; gap: 8px; padding: 3px 0; }
+      .activity-dot { color: #75d6a2; }
+      .activity-line.active .activity-dot { animation: pulse 1s ease-in-out infinite; }
+      @keyframes pulse { 50% { opacity: .25; } }
       .mode-panel { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
       .mode-title { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
       .mode-buttons { display: flex; flex-wrap: wrap; gap: 7px; }
@@ -88,6 +94,7 @@
         <div class="upload"><label class="file-label" for="video-file">＋ Choose video</label><input id="video-file" type="file" accept="video/*" /><button id="upload" type="button">Upload video</button><button id="process" type="button">Analyze video</button></div>
         <div class="video-box" id="video-box">No video selected</div>
         <p class="hint" id="status">Choose a video to begin.</p>
+        <div class="activity-log" id="activity-log"><div class="activity-title">Live analysis activity</div><div class="activity-line"><span class="activity-dot">●</span><span>Waiting for analysis.</span></div></div>
         <div class="mode-panel">
           <div class="mode-title">Choose an analysis mode</div>
           <div class="mode-buttons">
@@ -121,6 +128,7 @@
       const videoFile = document.querySelector('#video-file');
       const videoBox = document.querySelector('#video-box');
       const status = document.querySelector('#status');
+      const activityLog = document.querySelector('#activity-log');
       let selectedProfile = 'quick_scan';
       const SESSION_KEY = 'tracevision_sessions_v1';
       let sessions = [];
@@ -294,6 +302,18 @@
         status.textContent = `Selected: ${file.name}`;
       }
 
+      function resetActivity() {
+        activityLog.innerHTML = '<div class="activity-title">Live analysis activity</div>';
+      }
+
+      function logActivity(message, active = false) {
+        const line = document.createElement('div');
+        line.className = `activity-line${active ? ' active' : ''}`;
+        line.innerHTML = `<span class="activity-dot">●</span><span>${escapeHtml(message)}</span>`;
+        activityLog.appendChild(line);
+        activityLog.scrollTop = activityLog.scrollHeight;
+      }
+
       let uploadedFileKey = '';
 
       async function uploadSelectedVideo(file) {
@@ -393,14 +413,33 @@
           document.querySelector('#status').textContent = 'Upload a video first.';
           return;
         }
+        resetActivity();
+        logActivity(`Started ${selectedProfile.replace('_', ' ')} analysis`, true);
         document.querySelector('#status').textContent = 'Analyzing people and objects...';
         document.querySelector('#status').textContent = `Analyzing with ${selectedProfile.replace('_', ' ')} and extracting semantic evidence with Qwen-VL from the local model cache. The first run can take a little longer while the model loads into memory.`;
+        const progressPoll = setInterval(async () => {
+          try {
+            const progressResponse = await fetch(`http://127.0.0.1:8000/videos/${window.videoId}/progress`);
+            const progress = await progressResponse.json();
+            document.querySelector('#status').textContent = `${progress.message} (${progress.percent}%)`;
+            const previous = activityLog.querySelector('.activity-line.active span:last-child');
+            if (!previous || previous.textContent !== progress.message) {
+              activityLog.querySelectorAll('.activity-line.active').forEach((line) => line.classList.remove('active'));
+              logActivity(progress.message, !progress.done);
+            }
+          } catch (error) {
+            // The main processing request remains the source of truth.
+          }
+        }, 1000);
         const response = await fetch(`http://127.0.0.1:8000/videos/${window.videoId}/process?profile=${selectedProfile}`, {method: 'POST'});
         const data = await response.json();
+        clearInterval(progressPoll);
         if (!response.ok) {
           document.querySelector('#status').textContent = data.detail || 'Analysis failed.';
+          logActivity(data.detail || 'Analysis failed.', false);
           return;
         }
+        logActivity(`Analysis complete: ${data.event_count} evidence events found`, false);
         document.querySelector('#status').textContent = `Analysis complete: ${data.event_count} evidence events found.`;
         document.querySelector('#status').textContent += ` Profile: ${data.profile_config.label}. Evidence saved separately for this mode.`;
         window.analysisReady = true;
