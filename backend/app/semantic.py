@@ -51,25 +51,40 @@ def _sample_frames(video_path: Path, interval_seconds: float, max_frames: int) -
     if fps <= 0:
         capture.release()
         raise ValueError("The video does not contain a readable frame rate.")
-    step = max(1, round(fps * interval_seconds))
     frames: list[tuple[float, Image.Image]] = []
-    index = 0
     try:
-        while len(frames) < max_frames:
-            ok, frame = capture.read()
-            if not ok:
-                break
-            if index % step == 0:
+        total_frames = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        if total_frames > 1:
+            # Spread the small VLM budget across the whole clip. Reading only
+            # frames 0, 5, 10... can miss a person who appears later in CCTV.
+            sample_count = min(max_frames, total_frames)
+            targets = [round(index * (total_frames - 1) / max(1, sample_count - 1)) for index in range(sample_count)]
+            for target in targets:
+                capture.set(cv2.CAP_PROP_POS_FRAMES, target)
+                ok, frame = capture.read()
+                if not ok:
+                    continue
                 image = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
                 image.thumbnail((768, 768), Image.Resampling.LANCZOS)
-                frames.append((round(index / fps, 3), image))
-            index += 1
+                frames.append((round(target / fps, 3), image))
+        else:
+            step = max(1, round(fps * interval_seconds))
+            index = 0
+            while len(frames) < max_frames:
+                ok, frame = capture.read()
+                if not ok:
+                    break
+                if index % step == 0:
+                    image = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+                    image.thumbnail((768, 768), Image.Resampling.LANCZOS)
+                    frames.append((round(index / fps, 3), image))
+                index += 1
     finally:
         capture.release()
     return frames
 
 
-def analyze_video_semantics(video_path: Path, interval_seconds: float = 5.0, max_frames: int = 2, progress_callback=None) -> list[dict[str, Any]]:
+def analyze_video_semantics(video_path: Path, interval_seconds: float = 5.0, max_frames: int = 4, progress_callback=None) -> list[dict[str, Any]]:
     """Describe sampled frames with Qwen-VL and return timestamped evidence."""
     if progress_callback:
         progress_callback("qwen_loading", "Loading Qwen-VL from the local cache", 45)
@@ -91,10 +106,13 @@ def analyze_video_semantics(video_path: Path, interval_seconds: float = 5.0, max
             "content": [
                 {"type": "image", "image": image},
                 {"type": "text", "text": (
-                    "Analyze this surveillance frame conservatively. Describe only visible facts: "
-                    "people, clothing when clear, objects, positions, and observable actions. "
+                    "Analyze this surveillance frame conservatively and systematically. "
+                    "First enumerate every visible person, including clothing color when clear "
+                    "(for example, a person in a pink shirt), then describe objects, positions, "
+                    "and observable actions. Do not skip people in the background. "
                     "Do not identify real people, infer intent, or claim an action that is not visible. "
-                    "Return one concise evidence description suitable for a timestamped investigation log."
+                    "If a detail is uncertain, say that it is uncertain. Return a concise but "
+                    "complete evidence description suitable for a timestamped investigation log."
                 )},
             ],
         }]
@@ -105,7 +123,7 @@ def analyze_video_semantics(video_path: Path, interval_seconds: float = 5.0, max
             if torch.is_floating_point(value):
                 inputs[key] = value.to(dtype=_DTYPE)
         with torch.inference_mode():
-            generated = model.generate(**inputs, max_new_tokens=32)
+            generated = model.generate(**inputs, max_new_tokens=64)
         generated = generated[:, inputs.input_ids.shape[1]:]
         description = processor.batch_decode(generated, skip_special_tokens=True, clean_up_tokenization_spaces=True)[0].strip()
         if description:
