@@ -129,6 +129,7 @@
       const videoBox = document.querySelector('#video-box');
       const status = document.querySelector('#status');
       const activityLog = document.querySelector('#activity-log');
+      const messages = document.querySelector('.messages');
       let selectedProfile = 'quick_scan';
       const SESSION_KEY = 'tracevision_sessions_v1';
       let sessions = [];
@@ -286,16 +287,6 @@
         }
         if (inList) html += '</ul>';
         return html || '<p>No answer returned.</p>';
-      }
-
-      function renderEvidence(events) {
-        if (!events.length) return '<p>No trackable events were found.</p>';
-        return '<h3>Evidence found</h3>' + events.map((event) => {
-          const label = event.subject_label || event.subject || 'event';
-          const start = Number(event.start_time_seconds || 0).toFixed(1);
-          const end = Number(event.end_time_seconds || 0).toFixed(1);
-          return `<div class="evidence-row"><span class="evidence-time">${start}s–${end}s</span><span><strong>${escapeHtml(label)}</strong><br>${escapeHtml(event.description || '')}</span></div>`;
-        }).join('');
       }
 
       function showLocalPreview(file) {
@@ -468,7 +459,11 @@
           renderSessionList();
         }
         answer.hidden = false;
-        answer.innerHTML = renderEvidence(data.events);
+        answer.style.display = 'block';
+        answer.textContent = data.events.length
+          ? data.events.map((event) => `${event.subject_label || event.subject} • ${Number(event.start_time_seconds || 0).toFixed(1)}s–${Number(event.end_time_seconds || 0).toFixed(1)}s\n${event.description || ''}`).join('\n\n')
+          : 'No trackable events were found.';
+        messages.scrollTop = messages.scrollHeight;
         const video = document.querySelector('#evidence-video');
         if (video && data.observations) {
           const stage = video.parentElement;
