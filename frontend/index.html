@@ -61,6 +61,7 @@
       .assistant ul { margin: 8px 0 8px 20px; padding: 0; }
       .evidence-row { display: grid; grid-template-columns: 105px 1fr; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
       .evidence-time { color: #75d6a2; font-variant-numeric: tabular-nums; }
+      .evidence-header { color: var(--muted); font-weight: 600; }
       .thinking::after { content: ''; display: inline-block; width: 1.4em; animation: dots 1.2s steps(4, end) infinite; }
       @keyframes dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75%, 100% { content: '...'; } }
       .suggestions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin: 24px 0; }
@@ -276,7 +277,7 @@
             html += `<div class="evidence-row"><span class="evidence-time">${cells[0]}</span><span>${cells.slice(1).join(' · ')}</span></div>`;
           } else if (/^[-*]\s+/.test(line)) {
             if (!inList) { html += '<ul>'; inList = true; }
-            html += `<li>${line.replace(/^[-*]\s+/, '')}</li>`;
+            html += `<li>${line.replace(/^[-*]\s+/, '').replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')}</li>`;
           } else if (/^\*\*(.+)\*\*$/.test(line)) {
             if (inList) { html += '</ul>'; inList = false; }
             html += `<h3>${line.replace(/^\*\*|\*\*$/g, '')}</h3>`;
@@ -287,6 +288,23 @@
         }
         if (inList) html += '</ul>';
         return html || '<p>No answer returned.</p>';
+      }
+
+      function formatEvidenceForChat(events) {
+        const people = events.filter((event) => event.event_type === 'presence' && String(event.subject || '').startsWith('person_'));
+        const interactions = events.filter((event) => event.event_type === 'proximity');
+        const scenes = events.filter((event) => event.event_type === 'semantic' || event.subject === 'scene');
+        const objects = events.filter((event) => event.event_type === 'presence' && String(event.subject || '').startsWith('object_'));
+        const section = (title, rows) => {
+          if (!rows.length) return '';
+          const lines = rows.map((event) => {
+            const start = Number(event.start_time_seconds || 0).toFixed(1);
+            const end = Number(event.end_time_seconds ?? event.start_time_seconds ?? 0).toFixed(1);
+            return `| ${start}s–${end}s | ${event.subject_label || event.subject || 'Observation'} | ${event.description || ''} |`;
+          }).join('\n');
+          return `**${title}**\n\n| Time | Subject | Observation |\n|---|---|---|\n${lines}\n\n`;
+        };
+        return `**Extracted evidence: ${events.length} events**\n\n${section('People', people)}${section('Interactions', interactions)}${section('Scene observations', scenes)}${section('Objects', objects)}`;
       }
 
       function showLocalPreview(file) {
@@ -460,9 +478,7 @@
         }
         answer.hidden = false;
         answer.style.display = 'block';
-        answer.textContent = data.events.length
-          ? data.events.map((event) => `${event.subject_label || event.subject} • ${Number(event.start_time_seconds || 0).toFixed(1)}s–${Number(event.end_time_seconds || 0).toFixed(1)}s\n${event.description || ''}`).join('\n\n')
-          : 'No trackable events were found.';
+        answer.innerHTML = data.events.length ? renderAnswer(formatEvidenceForChat(data.events)) : '<p>No trackable events were found.</p>';
         messages.scrollTop = messages.scrollHeight;
         const video = document.querySelector('#evidence-video');
         if (video && data.observations) {

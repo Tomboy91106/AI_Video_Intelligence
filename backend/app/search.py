@@ -51,7 +51,11 @@ class EvidenceSearch:
             or "people detected" in normalized
             or "count of people" in normalized
         )
-        if count_question:
+        list_question = (
+            any(phrase in normalized for phrase in ("list every", "list all", "every person", "each person", "visible time range"))
+            and any(term in normalized for term in ("people", "person", "persons"))
+        )
+        if count_question or list_question:
             return events
 
         if self.collection:
