@@ -47,6 +47,8 @@
       .advisor { margin-top: 10px; color: var(--muted); font-size: 12px; line-height: 1.4; }
       .profile-card { margin-top: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 12px; }
       .profile-card strong { color: #75d6a2; }
+      .accuracy-control { display: flex; align-items: center; gap: 8px; margin-top: 14px; color: var(--muted); font-size: 12px; }
+      .accuracy-control select { background: var(--surface); color: inherit; border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; font: inherit; font-size: 12px; }
       .advisor-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
       .advisor-actions button { border: 1px solid var(--border); background: transparent; color: inherit; border-radius: 7px; padding: 5px 7px; font-size: 11px; cursor: pointer; }
       .chat { display: flex; flex-direction: column; height: calc(100vh - 155px); min-height: 420px; max-width: 760px; margin: 0 auto; width: 100%; overflow: hidden; }
@@ -105,6 +107,14 @@
           </div>
           <div class="advisor" id="mode-advisor">Quick Scan: fastest baseline for clear, short clips.</div>
           <div class="profile-card" id="profile-card"><strong>Expected result:</strong> fast baseline evidence. Best when people are reasonably large and the clip is short.</div>
+          <label class="accuracy-control" for="accuracy-select">Semantic accuracy
+            <select id="accuracy-select">
+              <option value="2" selected>Fast · 2 frames</option>
+              <option value="4">Balanced · 4 frames</option>
+              <option value="6">Thorough · 6 frames</option>
+            </select>
+          </label>
+          <div class="advisor">More frames improve coverage but increase analysis time.</div>
           <div class="advisor-actions">
             <button type="button" data-recommend="people_identity">I need stable IDs</button>
             <button type="button" data-recommend="quick_scan">I want the fastest result</button>
@@ -130,6 +140,7 @@
       const videoBox = document.querySelector('#video-box');
       const status = document.querySelector('#status');
       const activityLog = document.querySelector('#activity-log');
+      const accuracySelect = document.querySelector('#accuracy-select');
       let selectedProfile = 'quick_scan';
       const SESSION_KEY = 'tracevision_sessions_v1';
       let sessions = [];
@@ -164,7 +175,7 @@
       }
 
       function createSession(title = 'New investigation') {
-        const session = {id: makeSessionId(), title, profile: 'quick_scan', videoId: null, analyzed: false, messages: [], createdAt: Date.now(), updatedAt: Date.now()};
+        const session = {id: makeSessionId(), title, profile: 'quick_scan', semanticFrames: 2, videoId: null, analyzed: false, messages: [], createdAt: Date.now(), updatedAt: Date.now()};
         sessions.unshift(session);
         currentSessionId = session.id;
         persistSessions();
@@ -230,6 +241,7 @@
         if (!session) return;
         currentSessionId = sessionId;
         selectedProfile = session.profile || 'quick_scan';
+        accuracySelect.value = String(session.semanticFrames || 2);
         const profileButton = document.querySelector(`[data-profile="${selectedProfile}"]`);
         if (profileButton) {
           document.querySelectorAll('.mode-button').forEach((item) => item.classList.toggle('active', item === profileButton));
@@ -251,6 +263,7 @@
         videoBox.textContent = 'No video selected';
         document.querySelector('.messages').innerHTML = '<div class="message assistant">' + initialMessage + '</div>';
         document.querySelector('#question').value = '';
+        accuracySelect.value = '2';
         selectProfile('quick_scan');
         createSession();
         status.textContent = 'New investigation ready.';
@@ -272,7 +285,7 @@
         clearEvidence();
         const canvas = document.querySelector('.video-stage canvas');
         if (canvas) canvas.remove();
-        if (window.videoId) status.textContent = `Profile changed to ${profileDescriptions[selectedProfile].split(':')[0]}. Click Analyze video to run a fresh analysis.`;
+        if (window.videoId) status.textContent = 'Analysis settings changed. Click Analyze video to run a fresh analysis.';
       }
       function selectProfile(profile) {
         const button = document.querySelector(`[data-profile="${profile}"]`);
@@ -289,6 +302,16 @@
         selectProfile(button.dataset.profile);
       }));
       document.querySelectorAll('[data-recommend]').forEach((button) => button.addEventListener('click', () => selectProfile(button.dataset.recommend)));
+      accuracySelect.addEventListener('change', () => {
+        const session = currentSession();
+        if (session) {
+          session.semanticFrames = Number(accuracySelect.value);
+          session.analyzed = false;
+          session.updatedAt = Date.now();
+          persistSessions();
+        }
+        resetProfileEvidence();
+      });
 
       function escapeHtml(value) {
         return value.replace(/[&<>"']/g, (character) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]));
@@ -470,7 +493,8 @@
         resetActivity();
         logActivity(`Started ${selectedProfile.replace('_', ' ')} analysis`, true);
         document.querySelector('#status').textContent = 'Analyzing people and objects...';
-        document.querySelector('#status').textContent = `Analyzing with ${selectedProfile.replace('_', ' ')} using Qwen-VL: 4 evenly spaced frames with clothing and action evidence.`;
+        const semanticFrames = Number(accuracySelect.value || 2);
+        document.querySelector('#status').textContent = `Analyzing with ${selectedProfile.replace('_', ' ')} using Qwen-VL: ${semanticFrames} evenly spaced frame${semanticFrames === 1 ? '' : 's'}.`;
         const progressPoll = setInterval(async () => {
           try {
             const progressResponse = await fetch(`http://127.0.0.1:8000/videos/${window.videoId}/progress`);
@@ -485,7 +509,7 @@
             // The main processing request remains the source of truth.
           }
         }, 1000);
-        const response = await fetch(`http://127.0.0.1:8000/videos/${window.videoId}/process?profile=${selectedProfile}`, {method: 'POST'});
+        const response = await fetch(`http://127.0.0.1:8000/videos/${window.videoId}/process?profile=${selectedProfile}&semantic_frames=${semanticFrames}`, {method: 'POST'});
         const data = await response.json();
         clearInterval(progressPoll);
         if (!response.ok) {

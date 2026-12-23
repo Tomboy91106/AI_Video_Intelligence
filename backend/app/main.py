@@ -149,11 +149,13 @@ def track_objects(video_id: str, interval_seconds: float = 1.0) -> dict:
 
 
 @app.post("/videos/{video_id}/process")
-def process_video(video_id: str, interval_seconds: float | None = None, profile: str = "quick_scan") -> dict:
+def process_video(video_id: str, interval_seconds: float | None = None, profile: str = "quick_scan", semantic_frames: int = 2) -> dict:
     """Run tracking, event extraction, storage, and indexing for one upload."""
     matches = list(UPLOAD_DIR.glob(f"{video_id}.*"))
     if not matches:
         raise HTTPException(status_code=404, detail="Video upload was not found.")
+    if semantic_frames not in {2, 4, 6}:
+        raise HTTPException(status_code=400, detail="semantic_frames must be 2, 4, or 6.")
     def update_progress(stage: str, message: str, percent: int, done: bool = False, error: str | None = None):
         PROGRESS[video_id] = {"stage": stage, "message": message, "percent": percent, "done": done, "error": error}
 
@@ -170,7 +172,7 @@ def process_video(video_id: str, interval_seconds: float | None = None, profile:
         update_progress("events", f"Built {len(observations)} timestamped detector observations", 38)
         events = build_events(observations)
         try:
-            semantic_events = analyze_video_semantics(matches[0], interval_seconds=5.0, max_frames=4, progress_callback=update_progress)
+            semantic_events = analyze_video_semantics(matches[0], interval_seconds=5.0, max_frames=semantic_frames, progress_callback=update_progress)
         except Exception:
             # A detector result is still useful if the optional local VLM cannot
             # run on a particular machine. Never discard the full analysis.
@@ -191,7 +193,7 @@ def process_video(video_id: str, interval_seconds: float | None = None, profile:
     except ValueError:
         annotated_name = None
     update_progress("complete", f"Analysis complete with {len(events)} evidence events", 100, done=True)
-    return {"video_id": video_id, "profile": profile, "profile_config": selected, "status": "processed", "observation_count": len(observations), "event_count": len(events), "semantic_event_count": len(semantic_events), "evidence_file": evidence_filename, "evidence_url": f"/evidence-files/{evidence_filename}", "events": events, "observations": observations, "annotated_video": f"/media/{annotated_name}" if annotated_name else None}
+    return {"video_id": video_id, "profile": profile, "profile_config": selected, "semantic_frames": semantic_frames, "status": "processed", "observation_count": len(observations), "event_count": len(events), "semantic_event_count": len(semantic_events), "evidence_file": evidence_filename, "evidence_url": f"/evidence-files/{evidence_filename}", "events": events, "observations": observations, "annotated_video": f"/media/{annotated_name}" if annotated_name else None}
 
 
 @app.get("/videos/{video_id}/evidence")

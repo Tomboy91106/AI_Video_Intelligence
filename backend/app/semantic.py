@@ -84,7 +84,7 @@ def _sample_frames(video_path: Path, interval_seconds: float, max_frames: int) -
     return frames
 
 
-def analyze_video_semantics(video_path: Path, interval_seconds: float = 5.0, max_frames: int = 4, progress_callback=None) -> list[dict[str, Any]]:
+def analyze_video_semantics(video_path: Path, interval_seconds: float = 5.0, max_frames: int = 2, progress_callback=None) -> list[dict[str, Any]]:
     """Describe sampled frames with Qwen-VL and return timestamped evidence."""
     if progress_callback:
         progress_callback("qwen_loading", "Loading Qwen-VL from the local cache", 45)
