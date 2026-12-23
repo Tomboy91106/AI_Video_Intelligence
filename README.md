@@ -144,6 +144,16 @@ python3 -m http.server 4173 --directory frontend
 
 Then open [http://127.0.0.1:4173](http://127.0.0.1:4173).
 
+## Tests
+
+The repository includes lightweight tests for the deterministic evidence and chat logic. They do not download Qwen, call Groq, or process a video:
+
+```bash
+PYTHONPATH=backend python -m unittest discover -s tests -v
+```
+
+The full video pipeline should still be verified manually with a short CCTV clip because detector and vision-language accuracy depends on the footage, hardware, and selected frame setting.
+
 ## Using TraceVision
 
 1. Click **Choose video** and select a CCTV clip.
