@@ -10,20 +10,23 @@ from PIL import Image
 
 _MODEL = None
 _PROCESSOR = None
+_DEVICE = None
+_DTYPE = None
 
 
 def _load_model():
-    global _MODEL, _PROCESSOR
+    global _MODEL, _PROCESSOR, _DEVICE, _DTYPE
     if _MODEL is None:
-        # Automatic device placement can select an unstable accelerator path on
-        # some macOS/PyTorch combinations. CPU placement is slower but much more
-        # reliable for this demo and keeps the API process alive.
+        # Prefer Apple's integrated GPU explicitly when PyTorch exposes MPS.
+        # Fall back to CPU on machines without MPS support.
         os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
         from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration
         import torch
 
         model_id = os.getenv("QWEN_VL_MODEL", "Qwen/Qwen2.5-VL-3B-Instruct")
-        print(f"[QWEN] Loading {model_id} from the local Hugging Face cache on CPU...", flush=True)
+        _DEVICE = "mps" if torch.backends.mps.is_available() else "cpu"
+        _DTYPE = torch.float16 if _DEVICE == "mps" else torch.float32
+        print(f"[QWEN] Loading {model_id} from the local cache on {_DEVICE.upper()} ({_DTYPE})...", flush=True)
         torch.set_num_threads(min(2, torch.get_num_threads()))
         try:
             torch.set_num_interop_threads(1)
@@ -31,12 +34,12 @@ def _load_model():
             pass
         _MODEL = Qwen2_5_VLForConditionalGeneration.from_pretrained(
             model_id,
-            torch_dtype=torch.float32,
-            device_map={"": "cpu"},
+            torch_dtype=_DTYPE,
             low_cpu_mem_usage=True,
         )
+        _MODEL.to(_DEVICE)
         _PROCESSOR = AutoProcessor.from_pretrained(model_id)
-        print("[QWEN] Model and processor loaded; ready for frame inference.", flush=True)
+        print(f"[QWEN] Model and processor loaded on {_DEVICE.upper()}; ready for frame inference.", flush=True)
     return _MODEL, _PROCESSOR
 
 
@@ -97,7 +100,10 @@ def analyze_video_semantics(video_path: Path, interval_seconds: float = 5.0, max
         }]
         prompt = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
         inputs = processor(text=[prompt], images=[image], padding=True, return_tensors="pt")
-        inputs = inputs.to(model.device)
+        inputs = inputs.to(_DEVICE)
+        for key, value in inputs.items():
+            if torch.is_floating_point(value):
+                inputs[key] = value.to(dtype=_DTYPE)
         with torch.inference_mode():
             generated = model.generate(**inputs, max_new_tokens=32)
         generated = generated[:, inputs.input_ids.shape[1]:]
